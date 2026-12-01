@@ -16,6 +16,10 @@
   // ---------- Free consultation form ----------
   var form = document.getElementById("consultation-form");
   if (form) {
+    // Cloudflare Turnstile bot check (turnstile.js), loaded only on the page with the form.
+    var ts = document.createElement("script");
+    ts.src = "/assets/js/turnstile.js";
+    document.head.appendChild(ts);
     form.addEventListener("submit", function (e) {
       e.preventDefault();
       var error = form.querySelector(".form__error");
@@ -23,7 +27,12 @@
       if (!form.checkValidity()) { form.reportValidity(); return; }
       button.disabled = true;
       error.hidden = true;
-      fetch(form.action, { method: "POST", body: new FormData(form), headers: { Accept: "application/json" } })
+      // Wait for Turnstile's one-time token, then read the form so the token goes with it.
+      var ready = window.wwmTurnstile ? window.wwmTurnstile.ready(form) : Promise.resolve();
+      ready
+        .then(function () {
+          return fetch(form.action, { method: "POST", body: new FormData(form), headers: { Accept: "application/json" } });
+        })
         .then(function (r) { return r.json().catch(function () { return { ok: false }; }); })
         .then(function (res) {
           if (!res.ok) throw new Error("not ok");
@@ -33,6 +42,7 @@
           done.focus();
         })
         .catch(function () {
+          if (window.wwmTurnstile) window.wwmTurnstile.reset(form);
           error.textContent = "Sorry, something went wrong. Please try again, or call us at (888) 289-2075.";
           error.hidden = false;
           button.disabled = false;

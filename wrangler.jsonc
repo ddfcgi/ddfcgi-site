@@ -21,5 +21,6 @@
   },
   // The Zapier catch hook lives in a Worker secret, CONSULTATION_WEBHOOK_URL, set in the Cloudflare
   // dashboard (Worker "ddfcgi" > Settings > Variables and Secrets). This repo is public, so it never goes here.
+  // TURNSTILE_SECRET_KEY (secret key of the Turnstile widget "DDF consultation form") is a Worker secret too.
   "observability": { "enabled": true }
 }

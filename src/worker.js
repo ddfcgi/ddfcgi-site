@@ -75,6 +75,41 @@ function easternTime(date) {
   return `${parts.month}/${parts.day}/${parts.year} ${Number(parts.hour)}:${parts.minute}:${parts.second}`;
 }
 
+
+// Cloudflare Turnstile: asks Cloudflare whether the form's one-time token (cf-turnstile-response) is good.
+// True when the check is off (no TURNSTILE_SECRET_KEY secret yet) or when Cloudflare can't be reached or has an
+// internal error, so a Turnstile problem never loses a lead. False for a missing, expired, reused or fake token.
+async function passesTurnstile(token, request, env) {
+  const secret = env.TURNSTILE_SECRET_KEY;
+  if (!secret) return true;
+  token = String(token || '').trim();
+  if (!token || token.length > 2048) return false;
+  const body = new FormData();
+  body.append('secret', secret);
+  body.append('response', token);
+  const ip = request.headers.get('CF-Connecting-IP');
+  if (ip) body.append('remoteip', ip);
+  try {
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body });
+    if (!res.ok) {
+      console.error(`turnstile: siteverify answered ${res.status}, letting the entry through`);
+      return true;
+    }
+    const out = await res.json();
+    if (out.success === true) return true;
+    const codes = out['error-codes'] || [];
+    if (codes.includes('internal-error')) {
+      console.error('turnstile: Cloudflare internal error, letting the entry through');
+      return true;
+    }
+    console.warn(`turnstile: rejected (${codes.join(', ') || 'no reason given'})`);
+    return false;
+  } catch (err) {
+    console.error(`turnstile: could not reach Cloudflare (${err.message}), letting the entry through`);
+    return true;
+  }
+}
+
 async function handleForm(request, env) {
   let data;
   try {
@@ -85,6 +120,9 @@ async function handleForm(request, env) {
   const get = (k) => String(data.get(k) || "").trim().slice(0, LIMITS[k] || 500);
 
   if (get("website")) return reply(request, true); // honeypot: quietly drop bots
+
+  // Cloudflare Turnstile bot check (widget "DDF consultation form"; off until the TURNSTILE_SECRET_KEY secret is set).
+  if (!(await passesTurnstile(data.get("cf-turnstile-response"), request, env))) return reply(request, false, 403);
 
   const fields = {};
   for (const k of REQUIRED) fields[k] = get(k);
