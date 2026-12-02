@@ -91,15 +91,28 @@ async function passesTurnstile(token, request, env) {
   if (ip) body.append('remoteip', ip);
   try {
     const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body });
-    if (!res.ok) {
+    // Cloudflare answers a bad token with HTTP 400 and a JSON body, so read the body whatever the status.
+    // Only a server error (5xx) or a body that isn't JSON counts as "Cloudflare had a problem".
+    if (res.status >= 500) {
       console.error(`turnstile: siteverify answered ${res.status}, letting the entry through`);
       return true;
     }
-    const out = await res.json();
+    let out;
+    try {
+      out = await res.json();
+    } catch {
+      console.error(`turnstile: siteverify answered ${res.status} without JSON, letting the entry through`);
+      return true;
+    }
     if (out.success === true) return true;
     const codes = out['error-codes'] || [];
     if (codes.includes('internal-error')) {
       console.error('turnstile: Cloudflare internal error, letting the entry through');
+      return true;
+    }
+    // A wrong or missing secret key is our setup problem, not the visitor's: keep the lead and log it loudly.
+    if (codes.includes('invalid-input-secret') || codes.includes('missing-input-secret')) {
+      console.error(`turnstile: secret key rejected (${codes.join(', ')}), letting the entry through`);
       return true;
     }
     console.warn(`turnstile: rejected (${codes.join(', ') || 'no reason given'})`);
