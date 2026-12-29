@@ -37,6 +37,24 @@ IMAGES = json.loads((ROOT / "tools/images.json").read_text())
 SUPPORT_URL = "https://fastsupport.gotoassist.com"
 LOGO = "/assets/img/ddf-consulting-logo.png"
 SHARE_IMAGE = SITE + LOGO
+ORG_JSONLD = {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    "name": "DDF Consulting",
+    "url": "https://www.ddfcgi.com/",
+    "logo": "https://www.ddfcgi.com/assets/img/ddf-consulting-logo.png",
+    "telephone": "+1-888-289-2075",
+    "email": "info@ddfcgi.com",
+}
+ORG_HEAD = f'<script type="application/ld+json">{json.dumps(ORG_JSONLD, ensure_ascii=False)}</script>\n'
+TAG_TITLE_OVERRIDES = {
+    "Sage 100 ERP": "Sage 100 ERP — Tagged Articles — DDF Consulting",
+    "Year End": "Year End — Tagged Articles — DDF Consulting",
+    "Terminal Services": "Terminal Services — Tagged Articles — DDF Consulting",
+    "Hidden Utilities": "Hidden Utilities — Tagged Articles — DDF Consulting",
+    "Shortcuts": "Shortcuts — Tagged Articles — DDF Consulting",
+    "DSD Business Systems": "DSD Business Systems — Tagged Articles — DDF Consulting",
+}
 
 NAV = [
     ("/", "Home", "home"),
@@ -112,11 +130,17 @@ def ga_tag():
 
 
 def page(path_url, title, body, active=None, overlay=False, description="", og_type="website",
-         extra_head="", canonical=True, noindex=False):
+         extra_head="", canonical=True, noindex=False, robots=""):
     url = SITE + path_url
     desc = f'<meta name="description" content="{esc(description)}">\n' if description else ""
     can = f'<link rel="canonical" href="{esc(url)}">\n' if canonical else ""
-    robots = '<meta name="robots" content="noindex">\n' if noindex else ""
+    if robots:
+        robots_tag = f'<meta name="robots" content="{esc(robots)}">\n'
+    elif noindex:
+        robots_tag = '<meta name="robots" content="noindex">\n'
+    else:
+        robots_tag = ""
+    robots = robots_tag
     return f"""<!DOCTYPE html>
 <html lang="en-US">
 <head>
@@ -269,6 +293,9 @@ def load_posts():
         ex = BeautifulSoup(p["excerpt_html"], "html.parser")
         p["excerpt"] = "".join(str(x) for x in (ex.p.contents if ex.p else ex.contents)).strip() if p["excerpt_html"] else ""
         p["description"] = text_of(p["excerpt_html"]) or text_of(p["body"])[:160]
+        # The article title is the page H1; demote any extra H1 left in the post body.
+        p["body"] = re.sub(r"<h1(\s[^>]*)?>", r"<h2\1>", p["body"])
+        p["body"] = p["body"].replace("</h1>", "</h2>")
     return posts
 
 
@@ -290,11 +317,14 @@ def blog_list_page(posts, filter_label="", older_extra=""):
     nav = ""
     if len(posts) > PER_PAGE:
         nav = f'<a class="older" href="/resources?offset={first[-1]["ts"]}{older_extra}">Older</a>'
-    filt = (f'<header class="blog-filter" id="blog-filter">{esc(filter_label)}</header>' if filter_label
+    # /resources uses the intro line as its H1. Category and tag archives keep that intro as H2
+    # and promote the existing "Posts in/tagged …" line to H1, without changing the visible copy.
+    intro_tag = "h2" if filter_label else "h1"
+    filt = (f'<h1 class="blog-filter" id="blog-filter">{esc(filter_label)}</h1>' if filter_label
             else '<header class="blog-filter" id="blog-filter" hidden></header>')
     return f"""<section class="page page--blog">
   <div class="blog-intro">
-    <h2>Sage 100 resources for our customers</h2>
+    <{intro_tag}>Sage 100 resources for our customers</{intro_tag}>
     <p>Over the years, we’ve learned a few things. We’ve shared the most important Sage 100 things we’ve learned here — for you — our customer.</p>
   </div>
   {filt}
@@ -394,19 +424,27 @@ def main():
 
     home = (CONTENT / "home.html").read_text()
     add("index.html", "/", "Sage 100 Software Consulting in Florida — DDF Consulting",
-        page("/", "Sage 100 Software Consulting in Florida — DDF Consulting", home, active="home", overlay=True),
+        page("/", "Sage 100 Software Consulting in Florida — DDF Consulting", home, active="home", overlay=True,
+             description="DDF Consulting helps businesses across the United States install Sage 100 and get more from their accounting software. Request a free consultation.",
+             extra_head=ORG_HEAD),
         text_of(home))
     t = (CONTENT / "testimonials.html").read_text()
     add("testimonials.html", "/testimonials", "Customer Testimonials for Sage 100 Consulting — DDF Consulting",
-        page("/testimonials", "Customer Testimonials for Sage 100 Consulting — DDF Consulting", t, active="testimonials"),
+        page("/testimonials", "Customer Testimonials for Sage 100 Consulting — DDF Consulting", t, active="testimonials",
+             description="Read what customers say about working with DDF Consulting on Sage 100 implementations, accounting systems and business software.",
+             extra_head=ORG_HEAD),
         text_of(t))
     c = (CONTENT / "contact.html").read_text()
     add("contact.html", "/contact", "Get in Touch with DDF Consulting for Sage 100 — DDF Consulting",
-        page("/contact", "Get in Touch with DDF Consulting for Sage 100 — DDF Consulting", c, active="contact", overlay=True),
+        page("/contact", "Get in Touch with DDF Consulting for Sage 100 — DDF Consulting", c, active="contact", overlay=True,
+             description="Contact DDF Consulting in Gainesville, Florida, by phone or email, or send a message about Sage 100 consulting and support.",
+             extra_head=ORG_HEAD),
         text_of(c))
     fa = (CONTENT / "free-analysis.html").read_text().replace("[[form-endpoint]]", FORM_ENDPOINT)
     add("free-analysis.html", "/free-analysis", "Free Analysis and Consultation for Sage 100 — DDF Consulting",
-        page("/free-analysis", "Free Analysis and Consultation for Sage 100 — DDF Consulting", fa),
+        page("/free-analysis", "Free Analysis and Consultation for Sage 100 — DDF Consulting", fa,
+             description="Request a free consultation from DDF Consulting. We'll analyze your business and Sage 100 setup and recommend the right next step.",
+             extra_head=ORG_HEAD),
         text_of(re.sub(r"<form.*?</form>", "", fa, flags=re.S)))
     nf = (CONTENT / "404.html").read_text()
     write("404.html", page("/404", "DDF Consulting", nf, canonical=False, noindex=True))
@@ -433,7 +471,8 @@ def main():
     posts = load_posts()
     resources_html = page("/resources", "Software Articles and Resources for Sage 100 — DDF Consulting",
                           blog_list_page(posts), active="resources",
-                          description="We make accounting software run efficiently.")
+                          description="We make accounting software run efficiently.",
+                          extra_head=ORG_HEAD)
     add("resources.html", "/resources", "Software Articles and Resources for Sage 100 — DDF Consulting", resources_html)
     # resources/ is also a folder (the posts), so some hosts look for resources/index.html instead
     write("resources/index.html", resources_html)
@@ -447,8 +486,11 @@ def main():
         for name, url_path in collection_names(kind):
             subset = [p for p in posts if name in p[{"category": "categories", "tag": "tags"}[kind]]]
             title = f"{name} — Software Articles and Resources for Sage 100 — DDF Consulting"
+            if kind == "tag" and name in TAG_TITLE_OVERRIDES:
+                title = TAG_TITLE_OVERRIDES[name]
             body = blog_list_page(subset, f"{label} {name}", f"&{param}={plus(name)}")
-            html_text = page(url_path, title, body, active="resources")
+            html_text = page(url_path, title, body, active="resources",
+                             robots="noindex, follow" if kind == "tag" else "")
             for rel in file_paths_for(url_path):
                 write(rel, html_text)
             pages[url_path] = title
